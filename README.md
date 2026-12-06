@@ -9,7 +9,7 @@
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql)](https://www.postgresql.org/)
-[![AI](https://img.shields.io/badge/AI-Powered_Semantic_Search-7C3AED)](#-ai-powered-semantic-search)
+[![AI](https://img.shields.io/badge/AI-Powered_Semantic_Search-7C3AED)](#ai-powered-semantic-search)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 </div>
@@ -17,20 +17,20 @@
 > 🤖 **AI-Powered Semantic Search** — DormMS ships a **self-hosted semantic search engine**:
 > student questions are turned into vector embeddings by a local **Ollama** model
 > (`qwen3-embedding:0.6b`) and matched against a **PostgreSQL + `pgvector`** knowledge base using
-> **cosine similarity** — no external LLM API, no API keys. **→ [Read more](#-ai-powered-semantic-search)**
+> **cosine similarity** — no external LLM API, no API keys. **→ [Read more](#ai-powered-semantic-search)**
 
 ---
 
 ## 📋 Table of Contents
 
 - [About The Project](#-about-the-project)
-- [Tech Stack](#-tech-stack)
+- [Tech Stack](#tech-stack)
 - [Architecture](#-architecture)
    - [Backend Architecture](#-backend-architecture)
 - [Core Modules & Features](#-core-modules--features)
   - [1. Admissions & Room Allocation](#1-admissions--room-allocation)
   - [2. Daily Dormitory Services](#2-daily-dormitory-services)
-- [🤖 AI-Powered Semantic Search](#-ai-powered-semantic-search)
+- [🤖 AI-Powered Semantic Search](#ai-powered-semantic-search)
 - [Getting Started](#-getting-started)
 - [Prerequisites](#prerequisites)
 - [Environment Variables](#-environment-variables)
@@ -47,7 +47,7 @@
 
 ---
 
-## ⚙️ Tech Stack
+## Tech Stack
 
 ### **Backend**
 * **C# / .NET 10 Web API** – RESTful web service architecture
@@ -115,11 +115,11 @@ The backend follows a layered **Controller → Service → Repository** structur
 * 🧺 **Laundry Room Booking** – Scheduling system for reserving washing machines.
 * 🔄 **Room Swaps** – Managed workflow for students to request and execute room exchanges.
 * 🚪 **Check-out / Departure** – Streamlined process for student departures and room clearance.
-* 🤖 **AI-Powered Semantic Search** – Embedding-based retrieval: questions are embedded with a local Ollama model and matched to the closest knowledge-base answers by cosine similarity in `pgvector`. See [details](#-ai-powered-semantic-search).
+* 🤖 **AI-Powered Semantic Search** – Embedding-based retrieval: questions are embedded with a local Ollama model and matched to the closest knowledge-base answers by cosine similarity in `pgvector`. See [details](#ai-powered-semantic-search).
 
 ---
 
-## 🤖 AI-Powered Semantic Search
+## AI-Powered Semantic Search
 
 DormMS ships a **self-hosted semantic search engine** that answers student questions about
 dormitory procedures by retrieving the closest matching entries from a curated knowledge base.

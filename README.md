@@ -26,6 +26,10 @@
   - [2. Daily Dormitory Services](#2-daily-dormitory-services)
 - [Getting Started](#-getting-started)
 - [Prerequisites](#prerequisites)
+- [Environment Variables](#-environment-variables)
+- [Running with Docker](#-running-with-docker)
+- [Local Development](#-local-development)
+- [Testing](#-testing)
 - [License](#-license)
 
 ---
@@ -53,9 +57,9 @@
 
 The project is structured as a 3-tier application divided into distinct modules:
 
-1. **Frontend (`DormMS.Client`)**: React SPA handling user interfaces, application forms, and service booking dashboards.
-2. **Backend (`DormMS.Server`)**: ASP.NET Core REST API providing endpoints for rankings, room management, and student service operations.
-3. **Database (`DormMS.Database`)**: Entity Framework Core data context, schema migrations, and vector storage.
+1. **Frontend (`DormMS/Client/DormMSClient`)**: React SPA handling user interfaces, application forms, and service booking dashboards.
+2. **Backend (`DormMS/Server`)**: ASP.NET Core REST API providing endpoints for rankings, room management, and student service operations.
+3. **Database (`DormMS/Server/Models/AppDbContext.cs`)**: Entity Framework Core data context, schema migrations, and vector storage.
 
 ---
 
@@ -63,13 +67,9 @@ The project is structured as a 3-tier application divided into distinct modules:
 
 The backend follows a layered **Controller → Service → Repository** structure. Each layer has a single responsibility and depends only on the layer directly below it, through interfaces registered in the DI container.
 
-```mermaid
-flowchart LR
-    Client[React SPA] -->|HTTP / JSON| C[Controllers]
-    C -->|DTOs| S[Services]
-    S -->|Entities| R[Repositories]
-    R -->|EF Core| DB[(PostgreSQL)]
-```
+<p align="center">
+  <img src="docs/architecture.svg" alt="DormMS backend architecture: React SPA to Controllers to Services to Repositories to PostgreSQL" width="900">
+</p>
 
 | Layer | Responsibility |
 |-------|----------------|
@@ -115,7 +115,110 @@ flowchart LR
 Make sure you have the following installed on your machine:
 * [.NET 10.0 SDK](https://dotnet.microsoft.com/download)
 * [Node.js](https://nodejs.org/) (v18 or higher)
-* [PostgreSQL 18](https://www.postgresql.org/download/)
+* [PostgreSQL 18](https://www.postgresql.org/download/) with the [`pgvector`](https://github.com/pgvector/pgvector) extension
+* *(optional)* [Docker Desktop](https://www.docker.com/products/docker-desktop/) to run everything in containers
+* *(optional)* [Ollama](https://ollama.com/) if you want the chatbot / vector search features
+
+---
+
+### 🔑 Environment Variables
+
+Docker Compose reads its secrets from `DormMS/.env` (the file is git-ignored). Copy the template and fill it in:
+
+```bash
+cd DormMS
+cp .env.example .env
+```
+
+```env
+POSTGRES_DB=dormms_db
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=promeni-me
+JWT_SECRET_KEY=promeni-me-u-dovoljno-dug-tajni-kljuc-1234567890
+ADMIN_SEED_PASSWORD=Admin123!
+```
+
+| Variable | Used by | Description |
+|----------|---------|-------------|
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | postgres, backend | Database name, user and password |
+| `JWT_SECRET_KEY` | backend | Signing key for JWT tokens (min. 32 characters) |
+| `ADMIN_SEED_PASSWORD` | backend | Password of the initial seeded admin account |
+
+---
+
+### 🐳 Running with Docker
+
+All three components (PostgreSQL + pgvector, .NET API and React/Nginx) run with a single command:
+
+```bash
+cd DormMS
+docker compose up --build
+```
+
+| Service | URL |
+|---------|-----|
+| Frontend (SPA) | http://localhost:3000 |
+| Backend (API) | http://localhost:8080 |
+| PostgreSQL | `localhost:5432` |
+
+Notes:
+* Database migrations are applied automatically on API startup.
+* Demo data is seeded because compose sets `Seed__DemoData=true`.
+* The chatbot calls a host-side Ollama instance (`host.docker.internal:11434`). It is optional — everything else works without it.
+
+---
+
+### 💻 Local Development
+
+**1. Database** — run PostgreSQL with `pgvector`, or just the DB container:
+
+```bash
+docker compose up -d postgres
+```
+
+**2. Backend:**
+
+```bash
+cd DormMS
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=dormms_db;Username=postgres;Password=postgres"
+dotnet user-secrets set "JwtSettings:Key" "<tajni-kljuc-min-32-znaka>"
+dotnet user-secrets set "AdminSeed:Password" "Admin123!"
+dotnet run
+```
+* API: http://localhost:5153/api
+* Scalar (OpenAPI UI): http://localhost:5153/scalar/v1
+
+**3. Frontend:**
+
+```bash
+cd DormMS/Client/DormMSClient
+npm install
+npm run dev
+```
+* SPA: http://localhost:5173 (the Vite dev server proxies `/api` and `/uploads` to the backend on `:5153`)
+
+---
+
+## 🧪 Testing
+
+Unit tests live in `DormMS.Tests` (xUnit + FluentAssertions + Moq) and cover the core business logic without a database — repositories and services are mocked.
+
+```bash
+cd DormMS
+dotnet test DormMS.Tests/DormMS.Tests.csproj
+
+# with code coverage
+dotnet test DormMS.Tests/DormMS.Tests.csproj --collect:"XPlat Code Coverage"
+```
+
+Covered areas:
+
+| Test class | Scope |
+|------------|-------|
+| `StudentPointsCalculatorTests` | Points for freshmen and senior students, ESPB / social bonus thresholds, rounding |
+| `FacultyQuotaCalculatorTests` | Proportional quota distribution, remainder allocation, invariants |
+| `DormServiceTests` | Room generation, gender split, room numbering, input validation |
+| `RoomSwapRequestServiceTests` | Full room-swap business rules (11 scenarios) |
 
 ---
 

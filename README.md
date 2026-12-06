@@ -14,11 +14,10 @@
 
 </div>
 
-> ### 🤖 AI-Powered Semantic Search
-> DormMS ships a **self-hosted semantic search engine**: student questions are turned into vector
-> embeddings by a local **Ollama** model (`qwen3-embedding:0.6b`) and matched against a
-> **PostgreSQL + `pgvector`** knowledge base using **cosine similarity** — no external LLM API,
-> no API keys. **→ [Read more](#-ai-powered-semantic-search)**
+> 🤖 **AI-Powered Semantic Search** — DormMS ships a **self-hosted semantic search engine**:
+> student questions are turned into vector embeddings by a local **Ollama** model
+> (`qwen3-embedding:0.6b`) and matched against a **PostgreSQL + `pgvector`** knowledge base using
+> **cosine similarity** — no external LLM API, no API keys. **→ [Read more](#-ai-powered-semantic-search)**
 
 ---
 

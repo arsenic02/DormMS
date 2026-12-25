@@ -17,12 +17,14 @@ public class StudentController : ControllerBase
         _studentService = studentService;
     }
 
+    [Authorize(Roles = "Admin,DormManager")]
     [HttpGet]
     public async Task<ActionResult<IEnumerable<StudentGetDto>>> GetStudents()
     {
         return Ok(await _studentService.GetAllAsync());
     }
 
+    [Authorize(Roles = "Admin,DormManager")]
     [HttpGet("{id}")]
     public async Task<ActionResult<StudentGetDto>> GetStudent(int id)
     {
@@ -91,6 +93,7 @@ public class StudentController : ControllerBase
         return profile;
     }
 
+    [Authorize(Roles = "Admin,DormManager")]
     [HttpPost]
     public async Task<ActionResult<Student>> CreateStudent(StudentCreateUpdateDto dto)
     {
@@ -101,6 +104,7 @@ public class StudentController : ControllerBase
         return CreatedAtAction(nameof(GetStudent), new { id = student.Id }, student);
     }
 
+    [Authorize(Roles = "Admin,DormManager")]
     [HttpPut("{id}")]
     public async Task<IActionResult> UpdateStudent(int id, StudentCreateUpdateDto dto)
     {
@@ -113,6 +117,7 @@ public class StudentController : ControllerBase
         return NoContent();
     }
 
+    [Authorize(Roles = "Admin,DormManager")]
     [HttpPost("import-csv")]
     public async Task<ActionResult<StudentImportResultDto>> ImportFromCsv(IFormFile csvFile)
     {
@@ -152,6 +157,7 @@ public class StudentController : ControllerBase
         return Ok(new { Message = $"Successfully deleted {count} students and their user accounts.", Count = count });
     }
 
+    [Authorize(Roles = "Admin,DormManager")]
     [HttpGet("by-freshman-status")]
     public async Task<ActionResult<List<StudentSummaryDto>>> GetByFreshmanStatus([FromQuery] bool? isFreshman)
     {

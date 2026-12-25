@@ -145,13 +145,6 @@ public class CompetitionService : ICompetitionService
         if (competition is null)
             return null;
 
-        var dorm = await _context.Dorms
-            .Include(d => d.Rooms)
-            .FirstOrDefaultAsync();
-
-        if (dorm != null /*&& dto.MaxStudents > dorm.AvailableSpots*/)
-            return null;
-
         competition.Name = dto.Name.Trim();
         competition.Description = dto.Description.Trim();
         competition.StartDate = DateTime.SpecifyKind(dto.StartDate, DateTimeKind.Unspecified);

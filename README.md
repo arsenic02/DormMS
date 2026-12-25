@@ -216,6 +216,7 @@ docker compose up --build
 
 Notes:
 * Database migrations are applied automatically on API startup.
+* Uploaded documents are kept in the `uploads_data` volume, so they survive container rebuilds (`docker compose down -v` deletes them together with the database).
 * Demo data is seeded because compose sets `Seed__DemoData=true`.
 * The chatbot calls a host-side Ollama instance (`host.docker.internal:11434`). It is optional — everything else works without it.
 
@@ -271,7 +272,25 @@ Covered areas:
 | `StudentPointsCalculatorTests` | Points for freshmen and senior students, ESPB / social bonus thresholds, rounding |
 | `FacultyQuotaCalculatorTests` | Proportional quota distribution, remainder allocation, invariants |
 | `DormServiceTests` | Room generation, gender split, room numbering, input validation |
-| `RoomSwapRequestServiceTests` | Full room-swap business rules (11 scenarios) |
+| `RoomSwapRequestServiceTests` | Creating a room-swap request, the receiver's response, rejection by the dorm manager |
+| `JmbgValidatorTests` | JMBG format, control digit, birth date extraction |
+
+### Integration tests
+
+`DormMS.IntegrationTests` starts the whole API in memory (`WebApplicationFactory`) and sends real HTTP requests to it. The database is a real PostgreSQL with pgvector in a temporary Docker container (Testcontainers), so migrations, queries and transactions are tested too. **Docker must be running**; Ollama is not needed, because the embedding service is replaced with a fake.
+
+```bash
+dotnet test DormMS.IntegrationTests/DormMS.IntegrationTests.csproj
+```
+
+| Test class | Scope |
+|------------|-------|
+| `AuthTests` | Registration, login, 401 / 403 responses |
+| `StudentAccessTests` | Student management endpoints are available only to admins and dorm managers |
+| `CompetitionTests` | Editing a contest, application eligibility rules |
+| `AssignmentTests` | Ranking by faculty quota, room assignment by gender, points and free capacity |
+| `RoomChangeTests` | Room swap and move-out flows, up to the dorm manager's approval |
+| `LaundryTests` | Reservations, overlapping slots, daily limit |
 
 ---
 

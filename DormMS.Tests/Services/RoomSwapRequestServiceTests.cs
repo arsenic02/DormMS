@@ -279,4 +279,154 @@ public class RoomSwapRequestServiceTests
             .WithMessage("Primalac već ima aktivan zahtev za zamenu sobe.");
         VerifyNothingWasSaved();
     }
+
+    // ---------- Odgovor primaoca (RespondAsync) ----------
+
+    private const int ReceiverUserId = 200;
+    private const int RequestId = 5;
+    private const int SenderDormId = 7;
+
+    /// <summary>Postojeći zahtev studenta 1 (soba 10) ka studentu 2 (soba 20).</summary>
+    private RoomSwapRequest GivenExistingRequest(RoomSwapStatus status)
+    {
+        var request = new RoomSwapRequest
+        {
+            Id = RequestId,
+            SenderId = 1,
+            Sender = CreateStudent(id: 1, roomId: 10),
+            SenderRoomId = 10,
+            SenderRoom = new DormitoryRoom { Id = 10, RoomNumber = "010", DormId = SenderDormId },
+            ReceiverId = 2,
+            Receiver = CreateStudent(id: 2, roomId: 20, name: "Marko", surname: "Marković"),
+            ReceiverRoomId = 20,
+            ReceiverRoom = new DormitoryRoom { Id = 20, RoomNumber = "020", DormId = SenderDormId },
+            Status = status
+        };
+
+        _roomSwapRepositoryMock.Setup(r => r.GetByIdTrackedAsync(RequestId)).ReturnsAsync(request);
+        _studentRepositoryMock.Setup(r => r.GetByUserIdAsync(ReceiverUserId)).ReturnsAsync(request.Receiver);
+        return request;
+    }
+
+    private void VerifyRequestWasNotUpdated()
+    {
+        _roomSwapRepositoryMock.Verify(r => r.UpdateAsync(It.IsAny<RoomSwapRequest>()), Times.Never);
+        _notificationServiceMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task RespondAsync_WhenAccepted_WaitsForManagerAndNotifiesSenderAndDorm()
+    {
+        // Arrange
+        var request = GivenExistingRequest(RoomSwapStatus.Pending);
+
+        // Act
+        var result = await _service.RespondAsync(
+            ReceiverUserId, RequestId, new RespondRoomSwapRequestDto { Accept = true });
+
+        // Assert
+        result.Status.Should().Be(RoomSwapStatus.PendingManagerApproval);
+        result.RespondedAt.Should().NotBeNull();
+        _roomSwapRepositoryMock.Verify(r => r.UpdateAsync(request), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyStudentAsync(1, It.IsAny<string>()), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyDormAsync(SenderDormId, It.IsAny<string>()), Times.Once);
+
+        // Sobe se menjaju tek kada referent odobri zahtev
+        request.Sender.DormitoryRoomId.Should().Be(10);
+        request.Receiver.DormitoryRoomId.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task RespondAsync_WhenDeclined_RejectsRequestAndNotifiesOnlySender()
+    {
+        // Arrange
+        var request = GivenExistingRequest(RoomSwapStatus.Pending);
+
+        // Act
+        var result = await _service.RespondAsync(
+            ReceiverUserId, RequestId, new RespondRoomSwapRequestDto { Accept = false });
+
+        // Assert
+        result.Status.Should().Be(RoomSwapStatus.Rejected);
+        result.RespondedAt.Should().NotBeNull();
+        _roomSwapRepositoryMock.Verify(r => r.UpdateAsync(request), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyStudentAsync(1, It.IsAny<string>()), Times.Once);
+        _notificationServiceMock.Verify(
+            n => n.NotifyDormAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RespondAsync_WhenUserIsNotReceiver_ThrowsUnauthorizedAccess()
+    {
+        // Arrange - na zahtev pokušava da odgovori treći student
+        GivenExistingRequest(RoomSwapStatus.Pending);
+        const int otherUserId = 300;
+        _studentRepositoryMock
+            .Setup(r => r.GetByUserIdAsync(otherUserId))
+            .ReturnsAsync(CreateStudent(id: 3, roomId: 30));
+
+        // Act
+        var act = () => _service.RespondAsync(
+            otherUserId, RequestId, new RespondRoomSwapRequestDto { Accept = true });
+
+        // Assert
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        VerifyRequestWasNotUpdated();
+    }
+
+    [Theory]
+    [InlineData(RoomSwapStatus.Accepted)]
+    [InlineData(RoomSwapStatus.Rejected)]
+    [InlineData(RoomSwapStatus.PendingManagerApproval)]
+    [InlineData(RoomSwapStatus.RejectedByManager)]
+    public async Task RespondAsync_WhenAlreadyAnswered_ThrowsInvalidOperation(RoomSwapStatus status)
+    {
+        // Arrange
+        GivenExistingRequest(status);
+
+        // Act
+        var act = () => _service.RespondAsync(
+            ReceiverUserId, RequestId, new RespondRoomSwapRequestDto { Accept = true });
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Na ovaj zahtev je već odgovoreno.");
+        VerifyRequestWasNotUpdated();
+    }
+
+    // ---------- Odbijanje referenta (RejectAsync) ----------
+
+    [Fact]
+    public async Task RejectAsync_WhenWaitingForManager_RejectsAndNotifiesBothStudents()
+    {
+        // Arrange
+        var request = GivenExistingRequest(RoomSwapStatus.PendingManagerApproval);
+
+        // Act
+        var result = await _service.RejectAsync(managerUserId: 400, RequestId);
+
+        // Assert
+        result.Status.Should().Be(RoomSwapStatus.RejectedByManager);
+        _roomSwapRepositoryMock.Verify(r => r.UpdateAsync(request), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyStudentAsync(1, It.IsAny<string>()), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyStudentAsync(2, It.IsAny<string>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(RoomSwapStatus.Pending)]
+    [InlineData(RoomSwapStatus.Accepted)]
+    [InlineData(RoomSwapStatus.RejectedByManager)]
+    public async Task RejectAsync_WhenNotWaitingForManager_ThrowsInvalidOperation(RoomSwapStatus status)
+    {
+        // Arrange
+        GivenExistingRequest(status);
+
+        // Act
+        var act = () => _service.RejectAsync(managerUserId: 400, RequestId);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Ovaj zahtev ne čeka odobrenje referenta.");
+        VerifyRequestWasNotUpdated();
+    }
 }

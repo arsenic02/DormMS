@@ -31,6 +31,8 @@ services:
       - Ollama__BaseUrl=http://host.docker.internal:11434
     ports:
       - "8080:8080"
+    volumes:
+      - uploads_data:/DormMS-Uploads
     depends_on:
       - postgres
     networks:
@@ -51,6 +53,7 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:
 
 networks:
   dormms-net:

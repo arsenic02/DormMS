@@ -34,6 +34,11 @@ public class DormRepository : IDormRepository
         return await _context.Dorms.FindAsync(id);
     }
 
+    public async Task<bool> AnyAsync()
+    {
+        return await _context.Dorms.AnyAsync();
+    }
+
     public async Task AddAsync(Dorm dorm)
     {
         _context.Dorms.Add(dorm);

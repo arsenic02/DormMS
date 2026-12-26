@@ -4,34 +4,36 @@ using DormMS.Server.DTOs;
 using DormMS.Server.Models;
 using DormMS.Server.Repositories.Interfaces;
 using DormMS.Server.Services.Interfaces;
-using Microsoft.EntityFrameworkCore;
 
 public class MoveOutRequestService : IMoveOutRequestService
 {
     private readonly IMoveOutRequestRepository _moveOutRepository;
     private readonly IStudentRepository _studentRepository;
     private readonly IDormManagerRepository _dormManagerRepository;
+    private readonly IDormitoryRoomRepository _roomRepository;
     private readonly INotificationService _notificationService;
     private readonly IAssignmentRepository _assignmentRepository;
     private readonly IRankingResultRepository _rankingResultRepository;
-    private readonly AppDbContext _context;
+    private readonly IUnitOfWork _unitOfWork;
 
     public MoveOutRequestService(
         IMoveOutRequestRepository moveOutRepository,
         IStudentRepository studentRepository,
         IDormManagerRepository dormManagerRepository,
+        IDormitoryRoomRepository roomRepository,
         INotificationService notificationService,
         IAssignmentRepository assignmentRepository,
         IRankingResultRepository rankingResultRepository,
-        AppDbContext context)
+        IUnitOfWork unitOfWork)
     {
         _moveOutRepository = moveOutRepository;
         _studentRepository = studentRepository;
         _dormManagerRepository = dormManagerRepository;
+        _roomRepository = roomRepository;
         _notificationService = notificationService;
         _assignmentRepository = assignmentRepository;
         _rankingResultRepository = rankingResultRepository;
-        _context = context;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<MoveOutRequestDto> CreateAsync(int studentUserId)
@@ -46,9 +48,7 @@ public class MoveOutRequestService : IMoveOutRequestService
         if (existingRequest != null)
             throw new InvalidOperationException("Već imate aktivan zahtev za iseljenje.");
 
-        var room = await _context.DormitoryRooms
-            .Include(r => r.Dorm)
-            .FirstOrDefaultAsync(r => r.Id == student.DormitoryRoomId.Value)
+        var room = await _roomRepository.GetByIdWithDormAndStudentsAsync(student.DormitoryRoomId.Value)
             ?? throw new InvalidOperationException("Soba nije pronađena.");
 
         var request = new MoveOutRequest
@@ -103,8 +103,7 @@ public class MoveOutRequestService : IMoveOutRequestService
         if (request.Status != MoveOutStatus.Pending)
             throw new InvalidOperationException("Ovaj zahtev ne čeka odobrenje.");
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-        try
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             var student = await _studentRepository.GetByIdTrackedAsync(request.StudentId)
                 ?? throw new KeyNotFoundException("Student više ne postoji.");
@@ -127,20 +126,13 @@ public class MoveOutRequestService : IMoveOutRequestService
                 rankingResult.Status = AssignmentStatus.Expelled;
                 await _rankingResultRepository.UpdateAsync(rankingResult);
             }
+        });
 
-            await transaction.CommitAsync();
+        await _notificationService.NotifyStudentAsync(
+            request.StudentId,
+            $"Referent je odobrio vaš zahtev za iseljenje iz sobe {request.Room.RoomNumber}.");
 
-            await _notificationService.NotifyStudentAsync(
-                request.StudentId,
-                $"Referent je odobrio vaš zahtev za iseljenje iz sobe {request.Room.RoomNumber}.");
-
-            return MapToDto(request, student, request.Room);
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
+        return MapToDto(request, request.Student, request.Room);
     }
 
     public async Task<MoveOutRequestDto> RejectAsync(int managerUserId, int requestId)

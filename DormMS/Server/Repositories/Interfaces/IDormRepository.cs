@@ -7,6 +7,7 @@ public interface IDormRepository
     Task<IEnumerable<Dorm>> GetAllAsync();
     Task<Dorm?> GetByIdAsync(int id);
     Task<Dorm?> GetByIdTrackedAsync(int id);
+    Task<bool> AnyAsync();
     Task AddAsync(Dorm dorm);
     Task UpdateAsync(Dorm dorm);
     Task<bool> DeleteAsync(int id);

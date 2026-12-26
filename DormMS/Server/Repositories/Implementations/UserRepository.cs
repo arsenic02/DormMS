@@ -26,6 +26,22 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync();
     }
 
+    public async Task<int?> GetAdminIdAsync(int userId)
+    {
+        return await _context.Users
+            .Where(u => u.Id == userId)
+            .Select(u => u.AdminId)
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<int?> GetDormManagerIdAsync(int userId)
+    {
+        return await _context.Users
+            .Where(u => u.Id == userId)
+            .Select(u => u.DormManagerId)
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<User?> GetByIdTrackedAsync(int id)
     => await _context.Users.FindAsync(id);
 

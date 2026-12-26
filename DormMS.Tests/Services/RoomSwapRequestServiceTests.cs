@@ -16,6 +16,7 @@ public class RoomSwapRequestServiceTests
     private readonly Mock<IStudentRepository> _studentRepositoryMock = new();
     private readonly Mock<IDormManagerRepository> _dormManagerRepositoryMock = new();
     private readonly Mock<INotificationService> _notificationServiceMock = new();
+    private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
 
     private readonly RoomSwapRequestService _service;
 
@@ -26,7 +27,12 @@ public class RoomSwapRequestServiceTests
             _studentRepositoryMock.Object,
             _dormManagerRepositoryMock.Object,
             _notificationServiceMock.Object,
-            context: null!);
+            _unitOfWorkMock.Object);
+
+        // Mock samo izvršava prosleđeni kod; pravu transakciju proveravaju integracioni testovi.
+        _unitOfWorkMock
+            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task>>()))
+            .Returns((Func<Task> action) => action());
     }
 
     // ---------- Pomoćne metode ----------
@@ -392,6 +398,52 @@ public class RoomSwapRequestServiceTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("Na ovaj zahtev je već odgovoreno.");
         VerifyRequestWasNotUpdated();
+    }
+
+    // ---------- Odobrenje referenta (ApproveAsync) ----------
+
+    private void GivenTrackedStudents(RoomSwapRequest request)
+    {
+        _studentRepositoryMock.Setup(r => r.GetByIdTrackedAsync(1)).ReturnsAsync(request.Sender);
+        _studentRepositoryMock.Setup(r => r.GetByIdTrackedAsync(2)).ReturnsAsync(request.Receiver);
+    }
+
+    [Fact]
+    public async Task ApproveAsync_WhenWaitingForManager_SwapsRoomsAndNotifiesBothStudents()
+    {
+        // Arrange
+        var request = GivenExistingRequest(RoomSwapStatus.PendingManagerApproval);
+        GivenTrackedStudents(request);
+
+        // Act
+        var result = await _service.ApproveAsync(managerUserId: 400, RequestId);
+
+        // Assert
+        result.Status.Should().Be(RoomSwapStatus.Accepted);
+        request.Sender.DormitoryRoomId.Should().Be(20);
+        request.Receiver.DormitoryRoomId.Should().Be(10);
+        _unitOfWorkMock.Verify(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task>>()), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyStudentAsync(1, It.IsAny<string>()), Times.Once);
+        _notificationServiceMock.Verify(n => n.NotifyStudentAsync(2, It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApproveAsync_WhenSenderChangedRoomMeanwhile_ThrowsAndNotifiesNobody()
+    {
+        // Arrange
+        var request = GivenExistingRequest(RoomSwapStatus.PendingManagerApproval);
+        GivenTrackedStudents(request);
+        request.Sender.DormitoryRoomId = 99;
+
+        // Act
+        var act = () => _service.ApproveAsync(managerUserId: 400, RequestId);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        request.Receiver.DormitoryRoomId.Should().Be(20);
+        VerifyRequestWasNotUpdated();
+        _notificationServiceMock.Verify(
+            n => n.NotifyStudentAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
     }
 
     // ---------- Odbijanje referenta (RejectAsync) ----------

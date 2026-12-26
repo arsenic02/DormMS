@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using DormMS.Server.Services.Interfaces;
 using DormMS.Server.Repositories.Interfaces;
 using DormMS.Server.Models;
@@ -9,14 +8,17 @@ namespace DormMS.Server.Services.Implementations;
 public class CompetitionService : ICompetitionService
 {
     private readonly ICompetitionRepository _repository;
-    private readonly AppDbContext _context;
+    private readonly IDormRepository _dormRepository;
+    private readonly IUserRepository _userRepository;
 
     public CompetitionService(
         ICompetitionRepository repository,
-        AppDbContext context)
+        IDormRepository dormRepository,
+        IUserRepository userRepository)
     {
         _repository = repository;
-        _context = context;
+        _dormRepository = dormRepository;
+        _userRepository = userRepository;
     }
 
     public async Task<IEnumerable<CompetitionGetDto>> GetAllAsync()
@@ -85,11 +87,7 @@ public class CompetitionService : ICompetitionService
         if (dto.MaxStudents <= 0)
             return new(null, "Maksimalan broj studenata mora biti veći od 0");
 
-        var dorm = await _context.Dorms
-            .Include(d => d.Rooms)
-            .FirstOrDefaultAsync();
-
-        if (dorm is null)
+        if (!await _dormRepository.AnyAsync())
             return new(null, "Dom nije pronađen u sistemu");
 
         // if (dto.MaxStudents > dorm.AvailableSpots)
@@ -97,20 +95,14 @@ public class CompetitionService : ICompetitionService
 
         if (role == "Admin")
         {
-            adminId = await _context.Users
-                .Where(u => u.Id == userId)
-                .Select(u => u.AdminId)
-                .FirstOrDefaultAsync();
+            adminId = await _userRepository.GetAdminIdAsync(userId);
 
             if (adminId is null)
                 return new(null, "Admin nalog nije pronađen");
         }
         else if (role == "DormManager")
         {
-            dormManagerId = await _context.Users
-                .Where(u => u.Id == userId)
-                .Select(u => u.DormManagerId)
-                .FirstOrDefaultAsync();
+            dormManagerId = await _userRepository.GetDormManagerIdAsync(userId);
 
             if (dormManagerId is null)
                 return new(null, "DormManager nalog nije pronađen");

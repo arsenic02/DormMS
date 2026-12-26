@@ -10,20 +10,20 @@ public class RoomSwapRequestService : IRoomSwapRequestService
     private readonly IStudentRepository _studentRepository;
     private readonly IDormManagerRepository _dormManagerRepository;
     private readonly INotificationService _notificationService;
-    private readonly AppDbContext _context;
+    private readonly IUnitOfWork _unitOfWork;
 
     public RoomSwapRequestService(
         IRoomSwapRequestRepository roomSwapRepository,
         IStudentRepository studentRepository,
         IDormManagerRepository dormManagerRepository,
         INotificationService notificationService,
-        AppDbContext context)
+        IUnitOfWork unitOfWork)
     {
         _roomSwapRepository = roomSwapRepository;
         _studentRepository = studentRepository;
         _dormManagerRepository = dormManagerRepository;
         _notificationService = notificationService;
-        _context = context;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<RoomSwapRequestDto> CreateAsync(int senderUserId, CreateRoomSwapRequestDto dto)
@@ -131,8 +131,7 @@ public class RoomSwapRequestService : IRoomSwapRequestService
         if (request.Status != RoomSwapStatus.PendingManagerApproval)
             throw new InvalidOperationException("Ovaj zahtev ne čeka odobrenje referenta.");
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-        try
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             var sender = await _studentRepository.GetByIdTrackedAsync(request.SenderId)
                 ?? throw new KeyNotFoundException("Sender više ne postoji.");
@@ -155,24 +154,17 @@ public class RoomSwapRequestService : IRoomSwapRequestService
 
             request.Status = RoomSwapStatus.Accepted;
             await _roomSwapRepository.UpdateAsync(request);
+        });
 
-            await transaction.CommitAsync();
+        await _notificationService.NotifyStudentAsync(
+            request.SenderId,
+            $"Referent je odobrio zamenu sobe — sada ste u sobi {request.ReceiverRoom.RoomNumber}.");
 
-            await _notificationService.NotifyStudentAsync(
-                request.SenderId,
-                $"Referent je odobrio zamenu sobe — sada ste u sobi {request.ReceiverRoom.RoomNumber}.");
+        await _notificationService.NotifyStudentAsync(
+            request.ReceiverId,
+            $"Referent je odobrio zamenu sobe — sada ste u sobi {request.SenderRoom.RoomNumber}.");
 
-            await _notificationService.NotifyStudentAsync(
-                request.ReceiverId,
-                $"Referent je odobrio zamenu sobe — sada ste u sobi {request.SenderRoom.RoomNumber}.");
-
-            return MapToDto(request, sender, receiver);
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
+        return MapToDto(request, request.Sender, request.Receiver);
     }
 
     public async Task<RoomSwapRequestDto> RejectAsync(int managerUserId, int requestId)

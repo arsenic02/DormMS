@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using DormMS.Server.Services.Interfaces;
+using DormMS.Server.Repositories.Interfaces;
 using DormMS.Server.Models;
 using DormMS.Server.DTOs;
 
@@ -7,37 +7,37 @@ namespace DormMS.Server.Services.Implementations;
 
 public class LaundryService : ILaundryService
 {
-    private readonly AppDbContext _context;
+    private readonly ILaundryRepository _laundryRepository;
+    private readonly IDormitoryRoomRepository _roomRepository;
+    private readonly IStudentRepository _studentRepository;
     private const int ReservationDurationHours = 2;
     private const int MaxReservationsPerDay = 1;
 
-    public LaundryService(AppDbContext context)
+    public LaundryService(
+        ILaundryRepository laundryRepository,
+        IDormitoryRoomRepository roomRepository,
+        IStudentRepository studentRepository)
     {
-        _context = context;
+        _laundryRepository = laundryRepository;
+        _roomRepository = roomRepository;
+        _studentRepository = studentRepository;
     }
 
     public async Task<IEnumerable<LaundryMachineGetDto>> GetAllMachinesAsync()
     {
-        var machines = await _context.LaundryMachines
-            .Include(m => m.Dorm)
-            .ToListAsync();
+        var machines = await _laundryRepository.GetAllMachinesAsync();
         return machines.Select(MapToMachineDto);
     }
 
     public async Task<IEnumerable<LaundryMachineGetDto>> GetMachinesByDormAsync(int dormId)
     {
-        var machines = await _context.LaundryMachines
-            .Include(m => m.Dorm)
-            .Where(m => m.DormId == dormId)
-            .ToListAsync();
+        var machines = await _laundryRepository.GetMachinesByDormAsync(dormId);
         return machines.Select(MapToMachineDto);
     }
 
     public async Task<LaundryMachineGetDto?> GetMachineByIdAsync(int id)
     {
-        var machine = await _context.LaundryMachines
-            .Include(m => m.Dorm)
-            .FirstOrDefaultAsync(m => m.Id == id);
+        var machine = await _laundryRepository.GetMachineWithDormAsync(id);
         return machine is null ? null : MapToMachineDto(machine);
     }
 
@@ -46,7 +46,7 @@ public class LaundryService : ILaundryService
         if (string.IsNullOrWhiteSpace(dto.Name))
             return null;
 
-        var dormExists = await _context.Dorms.AnyAsync(d => d.Id == dto.DormId);
+        var dormExists = await _roomRepository.DormExistsAsync(dto.DormId);
         if (!dormExists)
             return null;
 
@@ -58,21 +58,20 @@ public class LaundryService : ILaundryService
             IsActive = true
         };
 
-        await _context.LaundryMachines.AddAsync(machine);
-        await _context.SaveChangesAsync();
+        await _laundryRepository.AddMachineAsync(machine);
         return machine;
     }
 
     public async Task<bool?> UpdateMachineAsync(int id, LaundryMachineCreateUpdateDto dto)
     {
-        var machine = await _context.LaundryMachines.FindAsync(id);
+        var machine = await _laundryRepository.GetMachineTrackedAsync(id);
         if (machine is null)
             return null;
 
         if (string.IsNullOrWhiteSpace(dto.Name))
             return false;
 
-        var dormExists = await _context.Dorms.AnyAsync(d => d.Id == dto.DormId);
+        var dormExists = await _roomRepository.DormExistsAsync(dto.DormId);
         if (!dormExists)
             return false;
 
@@ -80,34 +79,33 @@ public class LaundryService : ILaundryService
         machine.Description = dto.Description?.Trim();
         machine.DormId = dto.DormId;
 
-        await _context.SaveChangesAsync();
+        await _laundryRepository.UpdateMachineAsync(machine);
         return true;
     }
 
     public async Task<bool> DeleteMachineAsync(int id)
     {
-        var machine = await _context.LaundryMachines.FindAsync(id);
+        var machine = await _laundryRepository.GetMachineTrackedAsync(id);
         if (machine is null)
             return false;
 
-        _context.LaundryMachines.Remove(machine);
-        await _context.SaveChangesAsync();
+        await _laundryRepository.DeleteMachineAsync(machine);
         return true;
     }
 
     public async Task ToggleMachineStatusAsync(int id)
     {
-        var machine = await _context.LaundryMachines.FindAsync(id);
+        var machine = await _laundryRepository.GetMachineTrackedAsync(id);
         if (machine is not null)
         {
             machine.IsActive = !machine.IsActive;
-            await _context.SaveChangesAsync();
+            await _laundryRepository.UpdateMachineAsync(machine);
         }
     }
 
     public async Task<IEnumerable<LaundrySlotDto>> GetAvailableSlotsAsync(int machineId, DateTime date)
     {
-        var machine = await _context.LaundryMachines.FindAsync(machineId);
+        var machine = await _laundryRepository.GetMachineTrackedAsync(machineId);
         if (machine is null || !machine.IsActive)
             return new List<LaundrySlotDto>();
 
@@ -115,13 +113,8 @@ public class LaundryService : ILaundryService
         var startOfDay = DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified);
         var endOfDay = startOfDay.AddDays(1);
 
-        var reservations = await _context.LaundryReservations
-            .Where(r => r.LaundryMachineId == machineId &&
-                        r.StartTime >= startOfDay &&
-                        r.StartTime < endOfDay &&
-                        r.Status != LaundryReservationStatus.Cancelled)
-            .Include(r => r.Student)
-            .ToListAsync();
+        var reservations = await _laundryRepository.GetActiveReservationsForMachineAsync(
+            machineId, startOfDay, endOfDay);
 
         var slots = new List<LaundrySlotDto>();
         var currentTime = startOfDay.AddHours(6);
@@ -148,7 +141,7 @@ public class LaundryService : ILaundryService
 
     public async Task<ServiceResult<LaundryReservationGetDto>> CreateReservationAsync(LaundryReservationCreateDto dto, int studentId)
     {
-        var student = await _context.Students.FindAsync(studentId);
+        var student = await _studentRepository.GetByIdTrackedAsync(studentId);
         if (student is null)
             return ServiceResult<LaundryReservationGetDto>.Fail("Student nije pronađen");
 
@@ -156,7 +149,7 @@ public class LaundryService : ILaundryService
         if (!student.DormitoryRoomId.HasValue)
             return ServiceResult<LaundryReservationGetDto>.Fail("Ne možete rezervisati veš mašinu jer nemate dodeljenu sobu u domu");
 
-        var machine = await _context.LaundryMachines.FindAsync(dto.LaundryMachineId);
+        var machine = await _laundryRepository.GetMachineTrackedAsync(dto.LaundryMachineId);
         if (machine is null)
             return ServiceResult<LaundryReservationGetDto>.Fail("Mašina nije pronađena");
         if (!machine.IsActive)
@@ -173,20 +166,15 @@ public class LaundryService : ILaundryService
         if (startTime.TimeOfDay < new TimeSpan(6, 0, 0) || startTime.TimeOfDay >= new TimeSpan(22, 0, 0))
             return ServiceResult<LaundryReservationGetDto>.Fail("Rezervacije su moguće samo između 06:00 i 22:00");
 
-        var hasOverlap = await _context.LaundryReservations
-            .AnyAsync(r => r.LaundryMachineId == dto.LaundryMachineId &&
-                           r.Status != LaundryReservationStatus.Cancelled &&
-                           r.StartTime < endTime && r.EndTime > startTime);
+        var hasOverlap = await _laundryRepository.HasOverlappingReservationAsync(
+            dto.LaundryMachineId, startTime, endTime);
         if (hasOverlap)
             return ServiceResult<LaundryReservationGetDto>.Fail("Ovaj termin je već zauzet");
 
         var startOfDay = startTime.Date;
         var endOfDay = startOfDay.AddDays(1);
-        var reservationsToday = await _context.LaundryReservations
-            .CountAsync(r => r.StudentId == studentId &&
-                             r.StartTime >= startOfDay &&
-                             r.StartTime < endOfDay &&
-                             r.Status != LaundryReservationStatus.Cancelled);
+        var reservationsToday = await _laundryRepository.CountActiveReservationsForStudentAsync(
+            studentId, startOfDay, endOfDay);
         if (reservationsToday >= MaxReservationsPerDay)
             return ServiceResult<LaundryReservationGetDto>.Fail("Već imate rezervaciju za danas");
 
@@ -200,19 +188,14 @@ public class LaundryService : ILaundryService
             CreatedAt = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified)
         };
 
-        await _context.LaundryReservations.AddAsync(reservation);
-        await _context.SaveChangesAsync();
-
-        await _context.Entry(reservation).Reference(r => r.LaundryMachine).LoadAsync();
-        await _context.Entry(reservation).Reference(r => r.Student).LoadAsync();
+        await _laundryRepository.AddReservationAsync(reservation);
 
         return ServiceResult<LaundryReservationGetDto>.Success(MapToReservationDto(reservation));
     }
 
     public async Task<ServiceResult<bool>> CancelReservationAsync(int reservationId, int studentId)
   {
-    var reservation = await _context.LaundryReservations
-      .FirstOrDefaultAsync(r => r.Id == reservationId && r.StudentId == studentId);
+    var reservation = await _laundryRepository.GetStudentReservationTrackedAsync(reservationId, studentId);
 
     if (reservation is null)
       return ServiceResult<bool>.Fail("Rezervacija nije pronađena");
@@ -228,29 +211,19 @@ public class LaundryService : ILaundryService
       return ServiceResult<bool>.Fail("Rezervacija je već počela, nije moguće otkazati");
 
     reservation.Status = LaundryReservationStatus.Cancelled;
-    await _context.SaveChangesAsync();
+    await _laundryRepository.UpdateReservationAsync(reservation);
     return ServiceResult<bool>.Success(true);
   }
 
     public async Task<IEnumerable<LaundryReservationGetDto>> GetStudentReservationsAsync(int studentId)
     {
-        var reservations = await _context.LaundryReservations
-            .Where(r => r.StudentId == studentId)
-            .Include(r => r.LaundryMachine)
-            .Include(r => r.Student)
-            .OrderByDescending(r => r.StartTime)
-            .ToListAsync();
+        var reservations = await _laundryRepository.GetReservationsByStudentAsync(studentId);
         return reservations.Select(MapToReservationDto);
     }
 
     public async Task<IEnumerable<LaundryReservationGetDto>> GetMachineReservationsAsync(int machineId)
     {
-        var reservations = await _context.LaundryReservations
-            .Where(r => r.LaundryMachineId == machineId)
-            .Include(r => r.LaundryMachine)
-            .Include(r => r.Student)
-            .OrderByDescending(r => r.StartTime)
-            .ToListAsync();
+        var reservations = await _laundryRepository.GetReservationsByMachineAsync(machineId);
         return reservations.Select(MapToReservationDto);
     }
 

@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using DormMS.Server.Services.Interfaces;
 using DormMS.Server.Models;
@@ -11,10 +10,12 @@ using DormMS.Server.DTOs;
 public class LaundryController : ControllerBase
 {
     private readonly ILaundryService _laundryService;
+    private readonly IUserService _userService;
 
-    public LaundryController(ILaundryService laundryService)
+    public LaundryController(ILaundryService laundryService, IUserService userService)
     {
         _laundryService = laundryService;
+        _userService = userService;
     }
 
     [HttpGet("machines")]
@@ -99,7 +100,7 @@ public class LaundryController : ControllerBase
         if (!int.TryParse(userIdClaim.Value, out var userId))
             return Unauthorized();
 
-        var studentId = await GetStudentIdFromUserId(userId);
+        var studentId = await _userService.GetStudentIdAsync(userId);
         if (studentId is null)
             return Unauthorized();
 
@@ -121,7 +122,7 @@ public class LaundryController : ControllerBase
         if (!int.TryParse(userIdClaim.Value, out var userId))
             return Unauthorized();
 
-        var studentId = await GetStudentIdFromUserId(userId);
+        var studentId = await _userService.GetStudentIdAsync(userId);
         if (studentId is null)
             return Unauthorized();
 
@@ -143,7 +144,7 @@ public class LaundryController : ControllerBase
         if (!int.TryParse(userIdClaim.Value, out var userId))
             return Unauthorized();
 
-        var studentId = await GetStudentIdFromUserId(userId);
+        var studentId = await _userService.GetStudentIdAsync(userId);
         if (studentId is null)
             return Unauthorized();
 
@@ -155,15 +156,5 @@ public class LaundryController : ControllerBase
     public async Task<ActionResult<IEnumerable<LaundryReservationGetDto>>> GetMachineReservations(int machineId)
     {
         return Ok(await _laundryService.GetMachineReservationsAsync(machineId));
-    }
-
-    private async Task<int?> GetStudentIdFromUserId(int userId)
-    {
-        using var scope = HttpContext.RequestServices.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await context.Users
-            .Where(u => u.Id == userId)
-            .Select(u => u.StudentId)
-            .FirstOrDefaultAsync();
     }
 }

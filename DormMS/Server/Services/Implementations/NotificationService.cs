@@ -2,16 +2,16 @@ namespace DormMS.Server.Services;
 
 using DormMS.Server.DTOs;
 using DormMS.Server.Models;
+using DormMS.Server.Repositories.Interfaces;
 using DormMS.Server.Services.Interfaces;
-using Microsoft.EntityFrameworkCore;
 
 public class NotificationService : INotificationService
 {
-    private readonly AppDbContext _context;
+    private readonly INotificationRepository _notificationRepository;
 
-    public NotificationService(AppDbContext context)
+    public NotificationService(INotificationRepository notificationRepository)
     {
-        _context = context;
+        _notificationRepository = notificationRepository;
     }
 
     public async Task NotifyStudentAsync(int studentId, string message)
@@ -24,8 +24,7 @@ public class NotificationService : INotificationService
             CreatedAt = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified)
         };
 
-        await _context.Notifications.AddAsync(notification);
-        await _context.SaveChangesAsync();
+        await _notificationRepository.AddAsync(notification);
     }
 
     public async Task NotifyDormAsync(int dormId, string message)
@@ -38,103 +37,24 @@ public class NotificationService : INotificationService
             CreatedAt = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified)
         };
 
-        await _context.Notifications.AddAsync(notification);
-        await _context.SaveChangesAsync();
+        await _notificationRepository.AddAsync(notification);
     }
 
-    public async Task<List<NotificationDto>> GetForStudentAsync(int studentId, bool unreadOnly = false)
-    {
-        var query = _context.Notifications
-            .AsNoTracking()
-            .Where(n => n.StudentId == studentId);
+    public Task<List<NotificationDto>> GetForStudentAsync(int studentId, bool unreadOnly = false)
+        => _notificationRepository.GetForStudentAsync(studentId, unreadOnly);
 
-        if (unreadOnly)
-            query = query.Where(n => !n.IsRead);
+    public Task<PagedResultDto<NotificationDto>> GetForStudentPagedAsync(int studentId, int pageNumber, int pageSize, bool unreadOnly = false)
+        => _notificationRepository.GetForStudentPagedAsync(studentId, pageNumber, pageSize, unreadOnly);
 
-        return await query
-            .OrderByDescending(n => n.CreatedAt)
-            .Select(n => new NotificationDto
-            {
-                Id = n.Id,
-                Message = n.Message,
-                IsRead = n.IsRead,
-                CreatedAt = n.CreatedAt
-            })
-            .ToListAsync();
-    }
-
-    public async Task<PagedResultDto<NotificationDto>> GetForStudentPagedAsync(int studentId, int pageNumber, int pageSize, bool unreadOnly = false)
-    {
-        var query = _context.Notifications
-            .AsNoTracking()
-            .Where(n => n.StudentId == studentId);
-
-        if (unreadOnly)
-            query = query.Where(n => !n.IsRead);
-
-        var totalCount = await query.CountAsync();
-
-        var items = await query
-            .OrderByDescending(n => n.CreatedAt)
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .Select(n => new NotificationDto
-            {
-                Id = n.Id,
-                Message = n.Message,
-                IsRead = n.IsRead,
-                CreatedAt = n.CreatedAt
-            })
-            .ToListAsync();
-
-        return new PagedResultDto<NotificationDto>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            PageNumber = pageNumber,
-            PageSize = pageSize
-        };
-    }
-
-    public async Task<PagedResultDto<NotificationDto>> GetForDormPagedAsync(int dormId, int pageNumber, int pageSize, bool unreadOnly = false)
-    {
-        var query = _context.Notifications
-            .AsNoTracking()
-            .Where(n => n.DormId == dormId);
-
-        if (unreadOnly)
-            query = query.Where(n => !n.IsRead);
-
-        var totalCount = await query.CountAsync();
-
-        var items = await query
-            .OrderByDescending(n => n.CreatedAt)
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .Select(n => new NotificationDto
-            {
-                Id = n.Id,
-                Message = n.Message,
-                IsRead = n.IsRead,
-                CreatedAt = n.CreatedAt
-            })
-            .ToListAsync();
-
-        return new PagedResultDto<NotificationDto>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            PageNumber = pageNumber,
-            PageSize = pageSize
-        };
-    }
+    public Task<PagedResultDto<NotificationDto>> GetForDormPagedAsync(int dormId, int pageNumber, int pageSize, bool unreadOnly = false)
+        => _notificationRepository.GetForDormPagedAsync(dormId, pageNumber, pageSize, unreadOnly);
 
     public async Task MarkAsReadAsync(int notificationId)
     {
-        var notification = await _context.Notifications.FindAsync(notificationId)
+        var notification = await _notificationRepository.GetByIdTrackedAsync(notificationId)
             ?? throw new KeyNotFoundException("Notifikacija nije pronađena.");
 
         notification.IsRead = true;
-        await _context.SaveChangesAsync();
+        await _notificationRepository.UpdateAsync(notification);
     }
 }

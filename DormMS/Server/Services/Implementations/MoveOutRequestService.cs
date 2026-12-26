@@ -13,6 +13,7 @@ public class MoveOutRequestService : IMoveOutRequestService
     private readonly IDormManagerRepository _dormManagerRepository;
     private readonly INotificationService _notificationService;
     private readonly IAssignmentRepository _assignmentRepository;
+    private readonly IRankingResultRepository _rankingResultRepository;
     private readonly AppDbContext _context;
 
     public MoveOutRequestService(
@@ -21,6 +22,7 @@ public class MoveOutRequestService : IMoveOutRequestService
         IDormManagerRepository dormManagerRepository,
         INotificationService notificationService,
         IAssignmentRepository assignmentRepository,
+        IRankingResultRepository rankingResultRepository,
         AppDbContext context)
     {
         _moveOutRepository = moveOutRepository;
@@ -28,6 +30,7 @@ public class MoveOutRequestService : IMoveOutRequestService
         _dormManagerRepository = dormManagerRepository;
         _notificationService = notificationService;
         _assignmentRepository = assignmentRepository;
+        _rankingResultRepository = rankingResultRepository;
         _context = context;
     }
 
@@ -118,12 +121,11 @@ public class MoveOutRequestService : IMoveOutRequestService
             request.RespondedAt = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
             await _moveOutRepository.UpdateAsync(request);
 
-            var rankingResult = await _context.RankingResults
-                .FirstOrDefaultAsync(r => r.StudentId == student.Id);
+            var rankingResult = await _rankingResultRepository.GetByStudentIdTrackedAsync(student.Id);
             if (rankingResult != null)
             {
                 rankingResult.Status = AssignmentStatus.Expelled;
-                await _context.SaveChangesAsync();
+                await _rankingResultRepository.UpdateAsync(rankingResult);
             }
 
             await transaction.CommitAsync();

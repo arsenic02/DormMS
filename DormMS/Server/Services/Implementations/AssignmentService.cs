@@ -10,12 +10,14 @@ namespace DormMS.Server.Services.Implementations;
 public class AssignmentService : Interfaces.IAssignmentService
 {
     private readonly Repositories.Interfaces.IAssignmentRepository _assignmentRepository;
+    private readonly IRankingResultRepository _rankingResultRepository;
     private readonly INotificationService _notificationService;
     private readonly AppDbContext _context;
 
-    public AssignmentService(Repositories.Interfaces.IAssignmentRepository assignmentRepository, INotificationService notificationService, AppDbContext context)
+    public AssignmentService(Repositories.Interfaces.IAssignmentRepository assignmentRepository, IRankingResultRepository rankingResultRepository, INotificationService notificationService, AppDbContext context)
     {
         _assignmentRepository = assignmentRepository;
+        _rankingResultRepository = rankingResultRepository;
         _notificationService = notificationService;
         _context = context;
     }
@@ -57,12 +59,8 @@ public class AssignmentService : Interfaces.IAssignmentService
         result.CompetitionName = competition.Name;
 
         // Uzimamo samo studente koji su Assigned (unutar kvote) iz sacuvanog rang-rezultata
-        var assignedResults = await _context.RankingResults
-            .Include(r => r.Student)
-            .Where(r => r.CompetitionId == competitionId
-                        && r.IsFreshman == isFreshmanView
-                        && r.Status == AssignmentStatus.Assigned)
-            .ToListAsync();
+        var assignedResults = await _rankingResultRepository.GetByCompetitionTrackedAsync(
+            competitionId, isFreshmanView, AssignmentStatus.Assigned);
 
         if (!assignedResults.Any())
         {
@@ -230,16 +228,11 @@ public class AssignmentService : Interfaces.IAssignmentService
                     : AssignmentStatus.Waitlisted;
         }
 
-        var oldResults = await _context.RankingResults
-            .Where(r => r.CompetitionId == competitionId)
-            .ToListAsync();
-        _context.RankingResults.RemoveRange(oldResults);
-
         competition.Status = CompetitionStatus.Completed;
 
-        foreach (var assignment in studentAssignments)
-        {
-            _context.RankingResults.Add(new RankingResult
+        await _rankingResultRepository.ReplaceForCompetitionAsync(
+            competition.Id,
+            studentAssignments.Select(assignment => new RankingResult
             {
                 CompetitionId = competition.Id,
                 StudentId = assignment.StudentId,
@@ -253,8 +246,7 @@ public class AssignmentService : Interfaces.IAssignmentService
                 TotalFamilyIncome = assignment.TotalFamilyIncome,
                 FamilyMemberCount = assignment.FamilyMemberCount,
                 IncomePerMember = assignment.IncomePerMember
-            });
-        }
+            }));
 
         await _context.SaveChangesAsync();
 
@@ -348,16 +340,11 @@ public class AssignmentService : Interfaces.IAssignmentService
                     : AssignmentStatus.Waitlisted;
         }
 
-        var oldResults = await _context.RankingResults
-            .Where(r => r.CompetitionId == competitionId)
-            .ToListAsync();
-        _context.RankingResults.RemoveRange(oldResults);
-
         competition.Status = CompetitionStatus.Completed;
 
-        foreach (var assignment in freshmanAssignments)
-        {
-            _context.RankingResults.Add(new RankingResult
+        await _rankingResultRepository.ReplaceForCompetitionAsync(
+            competition.Id,
+            freshmanAssignments.Select(assignment => new RankingResult
             {
                 CompetitionId = competition.Id,
                 StudentId = assignment.StudentId,
@@ -371,8 +358,7 @@ public class AssignmentService : Interfaces.IAssignmentService
                 TotalFamilyIncome = assignment.TotalFamilyIncome,
                 FamilyMemberCount = assignment.FamilyMemberCount,
                 IncomePerMember = assignment.IncomePerMember
-            });
-        }
+            }));
 
         await _context.SaveChangesAsync();
 
@@ -387,10 +373,7 @@ public class AssignmentService : Interfaces.IAssignmentService
         var competition = await _context.Competitions
             .FirstOrDefaultAsync(c => c.Id == competitionId);
 
-        var savedResults = await _context.RankingResults
-            .Include(r => r.Student)
-            .Where(r => r.CompetitionId == competitionId && r.IsFreshman == isFreshmanView)
-            .ToListAsync();
+        var savedResults = await _rankingResultRepository.GetByCompetitionTrackedAsync(competitionId, isFreshmanView);
 
         var roomsAssigned = savedResults
        .Where(r => r.Status == AssignmentStatus.Assigned)
@@ -484,9 +467,7 @@ public class AssignmentService : Interfaces.IAssignmentService
 
     public async Task<StudentAssignmentDto> AssignSingleStudentAsync(int rankingResultId)
     {
-        var rankingResult = await _context.RankingResults
-            .Include(r => r.Student)
-            .FirstOrDefaultAsync(r => r.Id == rankingResultId)
+        var rankingResult = await _rankingResultRepository.GetByIdTrackedAsync(rankingResultId)
             ?? throw new KeyNotFoundException("Rezultat rangiranja nije pronađen.");
 
         if (rankingResult.Student.DormitoryRoomId != null)
@@ -536,7 +517,7 @@ public class AssignmentService : Interfaces.IAssignmentService
         await _assignmentRepository.AssignStudentToRoomAsync(rankingResult.StudentId, foundRoom.Id);
 
         rankingResult.Status = AssignmentStatus.Assigned;
-        await _context.SaveChangesAsync();
+        await _rankingResultRepository.UpdateAsync(rankingResult);
 
         await _notificationService.NotifyStudentAsync(
             rankingResult.StudentId,
@@ -570,12 +551,11 @@ public class AssignmentService : Interfaces.IAssignmentService
 
         await _assignmentRepository.ReleaseRoomAsync(studentId);
 
-        var rankingResult = await _context.RankingResults
-            .FirstOrDefaultAsync(r => r.StudentId == studentId);
+        var rankingResult = await _rankingResultRepository.GetByStudentIdTrackedAsync(studentId);
         if (rankingResult != null)
         {
             rankingResult.Status = AssignmentStatus.Expelled;
-            await _context.SaveChangesAsync();
+            await _rankingResultRepository.UpdateAsync(rankingResult);
         }
 
         await _notificationService.NotifyStudentAsync(
@@ -608,10 +588,8 @@ public class AssignmentService : Interfaces.IAssignmentService
     // reset SAMO za jedan konkurs.
     public async Task<bool> ResetAssignmentAsync(int competitionId)
     {
-        var assignedResults = await _context.RankingResults
-            .Include(r => r.Student)
-            .Where(r => r.CompetitionId == competitionId && r.Status == AssignmentStatus.Assigned)
-            .ToListAsync();
+        var assignedResults = await _rankingResultRepository.GetByCompetitionTrackedAsync(
+            competitionId, status: AssignmentStatus.Assigned);
 
         if (!assignedResults.Any())
             return false;

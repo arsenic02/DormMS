@@ -18,6 +18,14 @@ public class UserRepository : IUserRepository
         _assignmentRepository = assignmentRepository;
         _passwordHasher = new PasswordHasher<User>();
     }
+    public async Task<int?> GetStudentIdAsync(int userId)
+    {
+        return await _context.Users
+            .Where(u => u.Id == userId)
+            .Select(u => u.StudentId)
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<User?> GetByIdTrackedAsync(int id)
     => await _context.Users.FindAsync(id);
 

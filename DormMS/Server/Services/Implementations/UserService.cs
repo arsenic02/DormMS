@@ -29,6 +29,9 @@ public class UserService : IUserService
     public Task<PagedResultDto<UserGetDto>> GetPagedAsync(int pageNumber, int pageSize, UserRole? roleFilter)
         => _userRepository.GetPagedAsync(pageNumber, pageSize, roleFilter);
 
+    public Task<int?> GetStudentIdAsync(int userId)
+        => _userRepository.GetStudentIdAsync(userId);
+
     public Task<User> CreateDormManagerAsync(DormManagerCreateDto dto)
         => _userRepository.CreateDormManagerAsync(dto);
 
